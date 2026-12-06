@@ -4750,7 +4750,7 @@ const BH_SURELER=[10,15,20,30,45,60,90];
 
 const BH_ODALAR=[["alex","🟢 Alex"],["soprano","🟣 Soprano"],["dr","🩺 Dr İşlem"],["tumu","📋 Tümü"]];
 const BH_ODA_ETIKET={alex:["Alex","#166534","#dcfce7"],soprano:["Soprano","#5b21b6","#ede9fe"],dr:["Dr","#0f766e","#ccfbf1"]};
-const BhOdaRozet=({oda})=>{const e=BH_ODA_ETIKET[oda];return e?<span style={{fontSize:10,fontWeight:800,color:e[1],background:e[2],padding:"1px 6px",borderRadius:4,marginRight:6,verticalAlign:"middle",whiteSpace:"nowrap"}}>{e[0]}</span>:null;};
+const BhOdaRozet=({oda})=>{const e=BH_ODA_ETIKET[oda];return e?<span style={{fontSize:13,fontWeight:800,color:e[1],background:e[2],padding:"3px 8px",borderRadius:5,marginRight:6,verticalAlign:"middle",whiteSpace:"nowrap"}}>{e[0]}</span>:null;};
 
 function BekleyenHastaSekme({randevular,aktifRol,aktifKullanici,showToast}){
   const [tarih,setTarih]=useState(today());
