@@ -52,6 +52,52 @@ function TelInput({value,onChange,style:st,placeholder}){
   );
 }
 
+// ── VIP hasta (Dr. Duygu sitesiyle aynı kriterler) ───────────────────────────
+const VIP_MIN_GELIS = 3;          // son 1 yılda en az 3 gelmiş randevu
+const VIP_AY_ESIK = 20000;        // herhangi bir ayda ödenen tutar (TL)
+const VIP_YIL_ESIK = 50000;       // son 1 yılda toplam ödenen tutar (TL)
+async function vipHesapla(drRandevuIdleri){
+  // dr_randevu_id -> {vip, geldi, ay, yil}. Eşleştirme Dr. hasta numarasıyla yapılır (telefonla değil).
+  const sonuc = {};
+  if(!drRandevuIdleri.length) return sonuc;
+  const rm = {}; // randevu -> hasta_id
+  for(let i=0;i<drRandevuIdleri.length;i+=80){
+    const r = await fetch(`${DR_URL}/rest/v1/dr_randevular?id=in.(${drRandevuIdleri.slice(i,i+80).join(",")})&select=id,hasta_id`,{headers:DR_HDR()});
+    if(!r.ok) return sonuc;
+    (await r.json()).forEach(x=>{ if(x.hasta_id) rm[x.id]=x.hasta_id; });
+  }
+  const hastalar = [...new Set(Object.values(rm))];
+  if(!hastalar.length) return sonuc;
+  const geldi = Object.fromEntries(hastalar.map(h=>[h,0]));
+  const birYil = new Date(Date.now()-365*24*3600*1000).toISOString();
+  for(let i=0;i<hastalar.length;i+=50){
+    const r = await fetch(`${DR_URL}/rest/v1/dr_randevular?hasta_id=in.(${hastalar.slice(i,i+50).join(",")})&durum=in.(gerceklesti,kasaya_gonderildi)&baslangic=gte.${encodeURIComponent(birYil)}&select=hasta_id&limit=10000`,{headers:DR_HDR()});
+    if(r.ok) (await r.json()).forEach(x=>{ geldi[x.hasta_id]=(geldi[x.hasta_id]||0)+1; });
+  }
+  const ciro = {};
+  try{
+    for(let i=0;i<hastalar.length;i+=80){
+      const r = await fetch(`${KASA_URL}/rest/v1/dr_hasta_ciro?hasta_id=in.(${hastalar.slice(i,i+80).join(",")})&select=hasta_id,en_yuksek_ay,son_yil_toplam`,{headers:{apikey:KASA_KEY,Authorization:"Bearer "+KASA_KEY}});
+      if(!r.ok) break; // görünüm yoksa sadece geliş sayısı ölçütü çalışır
+      (await r.json()).forEach(x=>{ ciro[x.hasta_id]={ay:Number(x.en_yuksek_ay)||0,yil:Number(x.son_yil_toplam)||0}; });
+    }
+  }catch{}
+  Object.entries(rm).forEach(([rid,hid])=>{
+    const g=geldi[hid]||0, ay=ciro[hid]?.ay||0, yil=ciro[hid]?.yil||0;
+    if(g>=VIP_MIN_GELIS||ay>=VIP_AY_ESIK||yil>=VIP_YIL_ESIK) sonuc[rid]={vip:true,geldi:g,ay,yil};
+  });
+  return sonuc;
+}
+function vipMetni(b){
+  const p=[`son 1 yılda ${b.geldi} kez geldi`];
+  if(b.yil>=VIP_YIL_ESIK) p.push(`son 1 yılda ${Math.round(b.yil).toLocaleString("tr-TR")} ₺`);
+  if(b.ay>=VIP_AY_ESIK) p.push(`en yüksek ay ${Math.round(b.ay).toLocaleString("tr-TR")} ₺`);
+  return "VIP · "+p.join(" · ");
+}
+function VipRozet({bilgi}){
+  if(!bilgi?.vip) return null;
+  return <span title={vipMetni(bilgi)} style={{display:"inline-flex",alignItems:"center",gap:3,marginLeft:6,flexShrink:0,verticalAlign:"middle",fontSize:10,fontWeight:800,letterSpacing:".05em",color:"#fff",background:"linear-gradient(135deg,#f59e0b,#d97706)",padding:"1px 6px",borderRadius:4}}>👑 VIP</span>;
+}
 const HDR_BASE = { "Content-Type":"application/json", "apikey":SB_KEY };
 // Giriş yapan kullanıcının kendi oturum anahtarı — login sonrası ve arka planda periyodik olarak güncellenir.
 // Giriş yapılmamışsa (ör. giriş ekranı) anon anahtara düşer.
@@ -4737,6 +4783,16 @@ function BekleyenHastaSekme({randevular,aktifRol,aktifKullanici,showToast}){
     return()=>{iptal=true;clearInterval(t);};
   },[tarih]);
   const eksikMetni=s=>(s&&s.oda==="dr"&&s.dr_randevu_id&&drEksik[s.dr_randevu_id])||"";
+  // VIP: Dr. randevusu olan satırlar için (Dr. sitesiyle aynı kriterler)
+  const [vipHarita,setVipHarita]=useState({});
+  const drIdAnahtar=[...new Set(gelisler.filter(g=>g.dr_randevu_id).map(g=>g.dr_randevu_id))].sort().join(",");
+  useEffect(()=>{
+    if(!drIdAnahtar){setVipHarita({});return;}
+    let iptal=false;
+    vipHesapla(drIdAnahtar.split(",")).then(m=>{if(!iptal)setVipHarita(m);}).catch(()=>{});
+    return()=>{iptal=true;};
+  },[drIdAnahtar]);
+  const vipOf=s=>(s&&s.dr_randevu_id&&vipHarita[s.dr_randevu_id])||null;
 
   const saatInputRef=useRef(null);
   const [personelOda,setPersonelOda]=useState(()=>{try{return window.localStorage.getItem("kl_bh_oda")||null;}catch{return null;}});
@@ -5304,6 +5360,7 @@ function BekleyenHastaSekme({randevular,aktifRol,aktifKullanici,showToast}){
             <div style={{display:"flex",alignItems:"baseline",gap:8}}>
               {aktifOda==="tumu"&&<BhOdaRozet oda={s.oda}/>}
               <span style={{fontSize:buyuk?20:17,fontWeight:700,color:iptal?"#9f1239":"#1a1a2e",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:acik?"normal":"nowrap",textDecoration:iptal?"line-through":"none"}}>{s.hasta}</span>
+              <VipRozet bilgi={vipOf(s)}/>
               {s.randevusuz&&<span style={{fontSize:10,fontWeight:700,color:"#7c3aed",background:"#ede9fe",padding:"1px 5px",borderRadius:4,flexShrink:0}}>Randevusuz</span>}
             </div>
             {eksikMetni(s)&&d.etiket===""&&<div style={{fontSize:12,color:"#c2410c",fontWeight:600,marginTop:2}}>⚠ Eksik: {eksikMetni(s)}</div>}
@@ -5500,6 +5557,7 @@ function BekleyenHastaSekme({randevular,aktifRol,aktifKullanici,showToast}){
                     <td style={{...hucre,fontWeight:600,fontVariantNumeric:"tabular-nums"}}>{s.randevusuz?"—":s.saat}</td>
                     <td style={{...hucre,fontWeight:600}}>
                       {aktifOda==="tumu"&&<BhOdaRozet oda={s.oda}/>}<span style={{textDecoration:iptal?"line-through":"none"}}>{s.hasta}</span>
+                      <VipRozet bilgi={vipOf(s)}/>
                       {s.randevusuz&&<span style={{fontSize:10,fontWeight:700,color:"#7c3aed",background:"#ede9fe",padding:"1px 5px",borderRadius:4,marginLeft:6}}>Randevusuz</span>}
                       {eksikMetni(s)&&d.etiket===""&&<div style={{fontSize:11,color:"#c2410c",fontWeight:600,marginTop:2}}>⚠ Eksik: {eksikMetni(s)}</div>}
                       {!tamEkran&&(s.notlar||s.tel)&&<div style={{fontSize:11,color:"#999",fontWeight:400,marginTop:2}}>{[s.tel&&"📞 "+s.tel,s.notlar].filter(Boolean).join(" · ")}</div>}
