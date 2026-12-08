@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+  import { useState, useEffect, useCallback, useRef } from "react";
 
 // ── SUPABASE ──────────────────────────────────────────────────────────────────
 const SB_URL = "https://ukqfxyarurvrxjtumjfm.supabase.co";
@@ -2625,6 +2625,50 @@ function EpilasyonKart({hasta,randevu,aktifKullanici,aktifRol,onKapat,onKasayaGo
               </div>
             )}
           </div>
+
+          {/* ── Dijital İşlem Geçmişi (kağıt karttan geçmişin hemen altında) ── */}
+          {ziyaretler.length>0&&(
+            <details style={{border:"1px solid #e8e6e0",borderRadius:10,marginBottom:14,background:"#fafaf8"}}>
+              <summary style={{padding:"10px 14px",fontSize:14,fontWeight:600,color:"#6366f1",cursor:"pointer",listStyle:"none",display:"flex",alignItems:"center",gap:8}}>
+                <span style={{fontSize:16}}>📊</span> Dijital İşlem Geçmişi
+                <span style={{fontSize:11,color:"#888",fontWeight:400,marginLeft:"auto"}}>{ziyaretler.reduce((t,z)=>(z.epilasyon_bolge_uygulamalari||[]).length+t,0)} kayıt</span>
+              </summary>
+              <div style={{overflowX:"auto",padding:"0 8px 10px"}}>
+                <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,minWidth:700}}>
+                  <thead>
+                    <tr style={{background:"#eee",textAlign:"left"}}>
+                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>#</th>
+                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Tarih</th>
+                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Bölge</th>
+                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Cihaz</th>
+                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>j/cm²</th>
+                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Pulse (ms)</th>
+                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Atış</th>
+                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Dökülme</th>
+                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Uygulayıcı</th>
+                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Not</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(()=>{let sira=0;return[...ziyaretler].reverse().flatMap(z=>(z.epilasyon_bolge_uygulamalari||[]).map((b,bi)=>{sira++;return(
+                      <tr key={b.id} style={{background:sira%2===0?"#f7f7f5":"#fff",borderBottom:"1px solid #eee"}}>
+                        <td style={{padding:"5px 8px",color:"#888",fontWeight:600}}>{sira}</td>
+                        <td style={{padding:"5px 8px",whiteSpace:"nowrap"}}>{bi===0?z.tarih:""}</td>
+                        <td style={{padding:"5px 8px",fontWeight:600}}>{b.bolge}</td>
+                        <td style={{padding:"5px 8px"}}>{b.cihaz||"—"}</td>
+                        <td style={{padding:"5px 8px"}}>{b.enerji_joule!=null?b.enerji_joule:"—"}</td>
+                        <td style={{padding:"5px 8px"}}>{b.pulse_suresi_ms!=null?b.pulse_suresi_ms:"—"}</td>
+                        <td style={{padding:"5px 8px"}}>{b.atim_sayisi!=null?b.atim_sayisi:"—"}</td>
+                        <td style={{padding:"5px 8px"}}>{b.tuy_dokulme_degerlendirmesi?<span style={{background:"#dcfce7",color:"#16a34a",padding:"1px 6px",borderRadius:10,fontSize:11}}>{b.tuy_dokulme_degerlendirmesi}</span>:"—"}</td>
+                        <td style={{padding:"5px 8px",color:"#6366f1",fontSize:11}}>{bi===0&&z.uygulayan_personel?z.uygulayan_personel:""}</td>
+                        <td style={{padding:"5px 8px",color:"#888",maxWidth:120,overflow:"hidden",textOverflow:"ellipsis"}}>{b.not_metni||""}</td>
+                      </tr>
+                    );}));})()}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          )}
 
           {!seansForm?(
             <button onClick={()=>setSeansForm(true)} style={{...btnPrimary,width:"100%",marginBottom:14,padding:"12px"}}>+ Yeni seans ekle</button>
