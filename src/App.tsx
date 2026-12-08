@@ -1,4 +1,4 @@
-  import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 
 // ── SUPABASE ──────────────────────────────────────────────────────────────────
 const SB_URL = "https://ukqfxyarurvrxjtumjfm.supabase.co";
@@ -2306,6 +2306,8 @@ function YeniSeansForm({randevu,aktifKullanici,aktifRol,onKaydet,onKasayaGonder,
   const [uygulayici,setUygulayici]=useState(aktifRol==="personel"?(aktifKullanici?.login_name||""):"");
   const [personelListesi,setPersonelListesi]=useState([]);
   const [kasaGonderiliyor,setKasaGonderiliyor]=useState(false);
+  const [dokulmeAdim,setDokulmeAdim]=useState(null); // {idx, sonraKasa}
+  const [notAdim,setNotAdim]=useState(null); // {sonraKasa}
   useEffect(()=>{
     async function yukle(){
       try{
@@ -2320,6 +2322,29 @@ function YeniSeansForm({randevu,aktifKullanici,aktifRol,onKaydet,onKasayaGonder,
   function satirGuncelle(idx,yeni){setSatirlar(s=>s.map((x,i)=>i===idx?yeni:x));}
   function satirSil(idx){setSatirlar(s=>s.filter((_,i)=>i!==idx));}
   function bolgeEkle(b){setSatirlar(s=>[...s,{bolge:b,cihaz:varsayilanCihaz,enerji:"",ms:"",atim:"",dokulme:"",not:"",kilitli:false}]);setEkBolgePicker(false);}
+
+  function kaydetBasla(kasa){
+    if(!uygulayici){showToast("Uygulayıcı seçimi zorunlu.","error");return;}
+    if(!satirlar.length)return;
+    // Dökülme eksik mi?
+    const dokulmeEksikIdx=satirlar.map((s,i)=>(!s.dokulme)?i:null).filter(x=>x!==null);
+    if(dokulmeEksikIdx.length>0){
+      setDokulmeAdim({idx:dokulmeEksikIdx[0],sonraKasa:kasa});
+      return;
+    }
+    // Not eksik mi?
+    const notEksikVar=satirlar.some(s=>!s.not||!s.not.trim());
+    if(notEksikVar){
+      setNotAdim({sonraKasa:kasa});
+      return;
+    }
+    kasa?kasaGonderTetikle():kaydetTetikle();
+  }
+  function kaydetTetikle(){onKaydet(satirlar,tarih,uygulayici);}
+  async function kasaGonderTetikle(){
+    setKasaGonderiliyor(true);
+    try{await onKasayaGonder(satirlar,tarih,uygulayici);}finally{setKasaGonderiliyor(false);}
+  }
 
   return(
     <div style={{border:"1px solid #e8e6e0",borderRadius:10,padding:12,marginBottom:14,background:"#fafaf8"}}>
@@ -2344,17 +2369,81 @@ function YeniSeansForm({randevu,aktifKullanici,aktifRol,onKaydet,onKasayaGonder,
           ))}
         </div>
       )}
+      {/* Kaydet akışı: dökülme eksikse adım adım göster */}
+      {dokulmeAdim!==null&&(()=>{
+        const eksikIdx=satirlar.map((s,i)=>(!s.dokulme)?i:null).filter(x=>x!==null);
+        const aktifIdx=eksikIdx.indexOf(dokulmeAdim.idx)!==-1?dokulmeAdim.idx:eksikIdx[0];
+        if(aktifIdx==null){
+          // Hepsi dolu, not adımına geç
+          setTimeout(()=>{
+            setDokulmeAdim(null);
+            const notEksikVar=satirlar.some(s=>!s.not||!s.not.trim());
+            if(notEksikVar){setNotAdim({sonraKasa:dokulmeAdim.sonraKasa});}
+            else{dokulmeAdim.sonraKasa?kasaGonderTetikle():kaydetTetikle();}
+          },0);
+          return null;
+        }
+        const s=satirlar[aktifIdx];
+        return(
+        <div style={{background:"#f0f0ff",border:"2px solid #6366f1",borderRadius:10,padding:12,marginBottom:10}}>
+          <div style={{fontSize:13,fontWeight:600,color:"#6366f1",marginBottom:2}}>📊 Dökülme oranı — {s.bolge}</div>
+          <div style={{fontSize:11,color:"#888",marginBottom:8}}>Bölge {eksikIdx.indexOf(aktifIdx)+1}/{eksikIdx.length}</div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            {DOKULME_SECENEKLERI.map(d=>(
+              <button key={d} onClick={()=>{
+                satirGuncelle(aktifIdx,{...s,dokulme:d});
+                const kalanEksik=eksikIdx.filter(i=>i!==aktifIdx);
+                if(kalanEksik.length>0){setDokulmeAdim({...dokulmeAdim,idx:kalanEksik[0]});}
+                else{
+                  setDokulmeAdim(null);
+                  // Not kontrolü
+                  const guncelSatirlar=satirlar.map((x,i)=>i===aktifIdx?{...x,dokulme:d}:x);
+                  const notEksikVar=guncelSatirlar.some(x=>!x.not||!x.not.trim());
+                  if(notEksikVar){setNotAdim({sonraKasa:dokulmeAdim.sonraKasa});}
+                  else{dokulmeAdim.sonraKasa?kasaGonderTetikle():kaydetTetikle();}
+                }
+              }} style={{padding:"8px 18px",borderRadius:20,fontSize:13,fontWeight:600,cursor:"pointer",border:"1px solid #ddd",background:"#f9f9f9",color:"#555"}}>{d}</button>
+            ))}
+          </div>
+        </div>);
+      })()}
+
+      {/* Not adımı: tüm boş notlar için tek ekran */}
+      {notAdim!==null&&(()=>{
+        const eksikler=satirlar.map((s,i)=>(!s.not||!s.not.trim())?i:null).filter(x=>x!==null);
+        if(eksikler.length===0)return null;
+        return(
+        <div style={{background:"#fffbeb",border:"2px solid #f59e0b",borderRadius:10,padding:12,marginBottom:10}}>
+          <div style={{fontSize:13,fontWeight:600,color:"#b45309",marginBottom:6}}>📝 Not alanı — {eksikler.length} bölge</div>
+          {eksikler.map(idx=>{
+            const s=satirlar[idx];
+            return(
+            <div key={idx} style={{marginBottom:6}}>
+              <div style={{fontSize:12,fontWeight:600,color:"#6366f1",marginBottom:3}}>{s.bolge}</div>
+              <input placeholder="Not yazın..." value={s.not} onChange={e=>satirGuncelle(idx,{...s,not:e.target.value})}
+                style={{width:"100%",border:"1px solid #ddd",borderRadius:6,padding:"6px 8px",fontSize:12,boxSizing:"border-box"}}/>
+            </div>);
+          })}
+          <div style={{display:"flex",gap:8,marginTop:8}}>
+            <button onClick={()=>{
+              eksikler.forEach(idx=>{
+                const s=satirlar[idx];
+                if(!s.not||!s.not.trim())satirGuncelle(idx,{...s,not:"Problem yok"});
+              });
+              setNotAdim(null);
+              notAdim.sonraKasa?kasaGonderTetikle():kaydetTetikle();
+            }} style={{flex:1,padding:"10px",background:"#22c55e",color:"#fff",border:"none",borderRadius:10,fontSize:12,fontWeight:600,cursor:"pointer"}}>✓ Hepsine "Problem yok" yaz</button>
+            <button onClick={()=>{
+              setNotAdim(null);
+              notAdim.sonraKasa?kasaGonderTetikle():kaydetTetikle();
+            }} style={{flex:1,padding:"10px",background:"#6366f1",color:"#fff",border:"none",borderRadius:10,fontSize:12,fontWeight:600,cursor:"pointer"}}>Kaydet</button>
+          </div>
+        </div>);
+      })()}
+
       <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-        <button onClick={()=>{
-          if(!uygulayici){showToast("Uygulayıcı seçimi zorunlu.","error");return;}
-          if(satirlar.length)onKaydet(satirlar,tarih,uygulayici);
-        }} disabled={!satirlar.length||kasaGonderiliyor} style={{...btnPrimary,flex:1,opacity:satirlar.length&&!kasaGonderiliyor?1:0.5}}>Seansı kaydet</button>
-        {randevu?.id&&onKasayaGonder&&<button onClick={async()=>{
-          if(!uygulayici){showToast("Uygulayıcı seçimi zorunlu.","error");return;}
-          if(!satirlar.length)return;
-          setKasaGonderiliyor(true);
-          try{await onKasayaGonder(satirlar,tarih,uygulayici);}finally{setKasaGonderiliyor(false);}
-        }} disabled={!satirlar.length||kasaGonderiliyor} style={{...btnPrimary,flex:1,background:"#16a34a",opacity:satirlar.length&&!kasaGonderiliyor?1:0.5}}>{kasaGonderiliyor?"Gönderiliyor...":"✅ Kasaya Gönder"}</button>}
+        <button onClick={()=>kaydetBasla(false)} disabled={!satirlar.length||kasaGonderiliyor||dokulmeAdim!==null||notAdim!==null} style={{...btnPrimary,flex:1,opacity:satirlar.length&&!kasaGonderiliyor?1:0.5}}>Seansı kaydet</button>
+        {randevu?.id&&onKasayaGonder&&<button onClick={()=>kaydetBasla(true)} disabled={!satirlar.length||kasaGonderiliyor||dokulmeAdim!==null||notAdim!==null} style={{...btnPrimary,flex:1,background:"#16a34a",opacity:satirlar.length&&!kasaGonderiliyor?1:0.5}}>{kasaGonderiliyor?"Gönderiliyor...":"✅ Kasaya Gönder"}</button>}
         <button onClick={onIptal} disabled={kasaGonderiliyor} style={btnSecondary}>İptal</button>
       </div>
     </div>
@@ -2387,6 +2476,8 @@ function EpilasyonKart({hasta,randevu,aktifKullanici,aktifRol,onKapat,onKasayaGo
   const [yeniBolgeZiyaretId,setYeniBolgeZiyaretId]=useState(null);
   const [yeniBolgeSatir,setYeniBolgeSatir]=useState(null);
   const [yeniBolgePicker,setYeniBolgePicker]=useState(false);
+  const [acikDetaylar,setAcikDetaylar]=useState({});
+  // dökülme/not kontrolleri artık YeniSeansForm içinde kayıt anında yapılıyor
 
   function duzenlenebilirMi(tarih){
     const gunFarki=Math.round((new Date(today()+"T00:00:00")-new Date(tarih+"T00:00:00"))/86400000);
@@ -2626,49 +2717,90 @@ function EpilasyonKart({hasta,randevu,aktifKullanici,aktifRol,onKapat,onKasayaGo
             )}
           </div>
 
-          {/* ── Dijital İşlem Geçmişi (kağıt karttan geçmişin hemen altında) ── */}
-          {ziyaretler.length>0&&(
+          {/* ── Dijital İşlem Geçmişi (hybrid: ≤3 kayıt → kompakt açık, >3 → tıkla-aç tablo) ── */}
+          {ziyaretler.length>0&&(()=>{
+            const tumKayitlar=[];
+            [...ziyaretler].reverse().forEach(z=>(z.epilasyon_bolge_uygulamalari||[]).forEach((b,bi)=>{
+              tumKayitlar.push({b,z,bi,sira:tumKayitlar.length+1});
+            }));
+            if(tumKayitlar.length===0)return null;
+            const azKayit=tumKayitlar.length<=3;
+            return(
             <details style={{border:"1px solid #e8e6e0",borderRadius:10,marginBottom:14,background:"#fafaf8"}}>
               <summary style={{padding:"10px 14px",fontSize:14,fontWeight:600,color:"#6366f1",cursor:"pointer",listStyle:"none",display:"flex",alignItems:"center",gap:8}}>
                 <span style={{fontSize:16}}>📊</span> Dijital İşlem Geçmişi
-                <span style={{fontSize:11,color:"#888",fontWeight:400,marginLeft:"auto"}}>{ziyaretler.reduce((t,z)=>(z.epilasyon_bolge_uygulamalari||[]).length+t,0)} kayıt</span>
+                <span style={{fontSize:11,color:"#888",fontWeight:400,marginLeft:"auto"}}>{tumKayitlar.length} kayıt</span>
               </summary>
-              <div style={{overflowX:"auto",padding:"0 8px 10px"}}>
-                <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,minWidth:700}}>
-                  <thead>
-                    <tr style={{background:"#eee",textAlign:"left"}}>
-                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>#</th>
-                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Tarih</th>
-                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Bölge</th>
-                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Cihaz</th>
-                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>j/cm²</th>
-                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Pulse (ms)</th>
-                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Atış</th>
-                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Dökülme</th>
-                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Uygulayıcı</th>
-                      <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Not</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(()=>{let sira=0;return[...ziyaretler].reverse().flatMap(z=>(z.epilasyon_bolge_uygulamalari||[]).map((b,bi)=>{sira++;return(
-                      <tr key={b.id} style={{background:sira%2===0?"#f7f7f5":"#fff",borderBottom:"1px solid #eee"}}>
-                        <td style={{padding:"5px 8px",color:"#888",fontWeight:600}}>{sira}</td>
-                        <td style={{padding:"5px 8px",whiteSpace:"nowrap"}}>{bi===0?z.tarih:""}</td>
-                        <td style={{padding:"5px 8px",fontWeight:600}}>{b.bolge}</td>
-                        <td style={{padding:"5px 8px"}}>{b.cihaz||"—"}</td>
-                        <td style={{padding:"5px 8px"}}>{b.enerji_joule!=null?b.enerji_joule:"—"}</td>
-                        <td style={{padding:"5px 8px"}}>{b.pulse_suresi_ms!=null?b.pulse_suresi_ms:"—"}</td>
-                        <td style={{padding:"5px 8px"}}>{b.atim_sayisi!=null?b.atim_sayisi:"—"}</td>
-                        <td style={{padding:"5px 8px"}}>{b.tuy_dokulme_degerlendirmesi?<span style={{background:"#dcfce7",color:"#16a34a",padding:"1px 6px",borderRadius:10,fontSize:11}}>{b.tuy_dokulme_degerlendirmesi}</span>:"—"}</td>
-                        <td style={{padding:"5px 8px",color:"#6366f1",fontSize:11}}>{bi===0&&z.uygulayan_personel?z.uygulayan_personel:""}</td>
-                        <td style={{padding:"5px 8px",color:"#888",maxWidth:120,overflow:"hidden",textOverflow:"ellipsis"}}>{b.not_metni||""}</td>
-                      </tr>
-                    );}));})()}
-                  </tbody>
-                </table>
+              <div style={{padding:"0 8px 10px"}}>
+                {azKayit?
+                  /* ── ≤3 kayıt: İki satırlı kompakt (Seçenek 3) ── */
+                  tumKayitlar.map(({b,z,bi,sira})=>(
+                    <div key={b.id} style={{background:"#fff",borderRadius:8,border:"1px solid #e8e6e0",padding:"8px 10px",marginBottom:6}}>
+                      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                        <div style={{fontSize:12,display:"flex",alignItems:"center",gap:6}}>
+                          <span style={{color:"#888",fontWeight:600,width:16}}>{sira}</span>
+                          <span style={{fontWeight:600,color:"#6366f1"}}>{b.bolge}</span>
+                          <span style={{color:"#999",fontSize:11}}>{b.cihaz||""}</span>
+                        </div>
+                        <div style={{fontSize:11,color:"#999"}}>{bi===0?z.tarih:""}</div>
+                      </div>
+                      <div style={{display:"flex",gap:10,marginTop:3,paddingLeft:22,fontSize:11,color:"#666",flexWrap:"wrap"}}>
+                        <span>{b.enerji_joule!=null?b.enerji_joule+"j/cm²":"—"}</span>
+                        <span>{b.pulse_suresi_ms!=null?b.pulse_suresi_ms+"ms":"—"}</span>
+                        <span>{b.atim_sayisi!=null?b.atim_sayisi+" atış":"—"}</span>
+                        {b.tuy_dokulme_degerlendirmesi?<span style={{color:"#16a34a",fontWeight:600}}>{b.tuy_dokulme_degerlendirmesi}</span>:<span>—</span>}
+                        {bi===0&&z.uygulayan_personel&&<span style={{color:"#6366f1"}}>{z.uygulayan_personel}</span>}
+                      </div>
+                      {b.not_metni&&<div style={{fontSize:11,color:"#999",marginTop:2,paddingLeft:22,fontStyle:"italic"}}>{b.not_metni}</div>}
+                    </div>
+                  ))
+                :
+                  /* ── >3 kayıt: Dar tablo + tıkla-aç detay (Seçenek 2) ── */
+                  <div style={{borderRadius:8,border:"1px solid #e8e6e0",overflow:"hidden"}}>
+                    <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+                      <thead>
+                        <tr style={{background:"#eee",textAlign:"left"}}>
+                          <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc",width:30}}>#</th>
+                          <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Tarih</th>
+                          <th style={{padding:"6px 8px",fontWeight:700,borderBottom:"2px solid #ccc"}}>Bölge</th>
+                          <th style={{padding:"6px 4px",fontWeight:700,borderBottom:"2px solid #ccc",width:24}}></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tumKayitlar.map(({b,z,bi,sira})=>{
+                          const acik=acikDetaylar[b.id];
+                          return(<React.Fragment key={b.id}>
+                            <tr onClick={()=>setAcikDetaylar(p=>({...p,[b.id]:!p[b.id]}))} style={{background:sira%2===0?"#f7f7f5":"#fff",borderBottom:"1px solid #eee",cursor:"pointer"}}>
+                              <td style={{padding:"6px 8px",color:"#888",fontWeight:600}}>{sira}</td>
+                              <td style={{padding:"6px 8px",whiteSpace:"nowrap"}}>{bi===0?z.tarih:""}</td>
+                              <td style={{padding:"6px 8px",fontWeight:600,color:"#6366f1"}}>{b.bolge}</td>
+                              <td style={{padding:"6px 4px",textAlign:"center",color:"#999",fontSize:14}}>{acik?"▾":"▸"}</td>
+                            </tr>
+                            {acik&&(
+                              <tr style={{background:"#f0f0ff"}}>
+                                <td colSpan={4} style={{padding:"8px 12px"}}>
+                                  <div style={{display:"flex",flexWrap:"wrap",gap:8,fontSize:11}}>
+                                    <span><b>Cihaz:</b> {b.cihaz||"—"}</span>
+                                    <span><b>j/cm²:</b> {b.enerji_joule!=null?b.enerji_joule:"—"}</span>
+                                    <span><b>Pulse:</b> {b.pulse_suresi_ms!=null?b.pulse_suresi_ms+"ms":"—"}</span>
+                                    <span><b>Atış:</b> {b.atim_sayisi!=null?b.atim_sayisi:"—"}</span>
+                                    {b.tuy_dokulme_degerlendirmesi?<span style={{color:"#16a34a",fontWeight:600}}>Dökülme: {b.tuy_dokulme_degerlendirmesi}</span>:<span>Dökülme: —</span>}
+                                    {bi===0&&z.uygulayan_personel&&<span style={{color:"#6366f1"}}>{z.uygulayan_personel}</span>}
+                                  </div>
+                                  {b.not_metni&&<div style={{fontSize:11,color:"#888",marginTop:3,fontStyle:"italic"}}>{b.not_metni}</div>}
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>);
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                }
               </div>
             </details>
-          )}
+            );
+          })()}
 
           {!seansForm?(
             <button onClick={()=>setSeansForm(true)} style={{...btnPrimary,width:"100%",marginBottom:14,padding:"12px"}}>+ Yeni seans ekle</button>
@@ -2731,6 +2863,8 @@ function EpilasyonKart({hasta,randevu,aktifKullanici,aktifRol,onKapat,onKasayaGo
           );})}
         </>
       )}
+
+      {/* Dökülme/Not kontrolleri artık YeniSeansForm içinde kayıt anında yapılıyor */}
     </div>
   );
 }
